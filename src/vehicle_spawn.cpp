@@ -50,6 +50,13 @@ struct Preset {
 constexpr Preset presets[]{
 #include "vehicle_catalog.inc"
 };
+struct LocalizedVehicleName {
+    std::string_view internal_name;
+    const char* simplified_chinese;
+};
+constexpr LocalizedVehicleName localized_names[]{
+#include "vehicle_names.zh-Hans.inc"
+};
 struct RuntimePreset {
     std::uint64_t model{};
     std::string internal_name;
@@ -85,6 +92,13 @@ bool contains(std::string_view value, std::string_view search) noexcept {
     const auto lower = [](unsigned char ch) { return ch >= 'A' && ch <= 'Z' ? ch + ('a' - 'A') : ch; };
     return std::search(value.begin(), value.end(), search.begin(), search.end(),
         [lower](unsigned char a, unsigned char b) { return lower(a) == lower(b); }) != value.end();
+}
+
+const char* localized_name(std::string_view internal_name, i18n::Language language) noexcept {
+    if (language != i18n::Language::SimplifiedChinese) return nullptr;
+    const auto found = std::find_if(std::begin(localized_names), std::end(localized_names),
+        [internal_name](const LocalizedVehicleName& name) { return name.internal_name == internal_name; });
+    return found == std::end(localized_names) ? nullptr : found->simplified_chinese;
 }
 
 // Scarlett's request extends the PS5 request. See analysis/vehicle-spawn-scarlett.md.
@@ -794,11 +808,17 @@ std::size_t preset_count() {
 }
 const char* preset_name(std::size_t index, i18n::Language language) {
     if (index == 0) return i18n::utf8(language, Text::SpawnCurrentModelName);
-    if (index <= std::size(presets)) return presets[index - 1].display_name;
+    if (index <= std::size(presets)) {
+        const auto& preset = presets[index - 1];
+        if (const auto* translated = localized_name(preset.internal_name, language)) return translated;
+        return preset.display_name;
+    }
     std::lock_guard lock(runtime_presets_mutex);
     const auto dynamic_index = index - std::size(presets) - 1;
-    return dynamic_index < runtime_presets.size() ? runtime_presets[dynamic_index].display_name.c_str() :
-        i18n::utf8(language, Text::SpawnCurrentModelName);
+    if (dynamic_index >= runtime_presets.size()) return i18n::utf8(language, Text::SpawnCurrentModelName);
+    const auto& preset = runtime_presets[dynamic_index];
+    if (const auto* translated = localized_name(preset.internal_name, language)) return translated;
+    return preset.display_name.c_str();
 }
 const char* preset_internal_name(std::size_t index) {
     if (index == 0) return "";
@@ -814,14 +834,18 @@ std::size_t preset_category(std::size_t index) noexcept {
 bool preset_matches(std::size_t index, std::string_view search) {
     if (index == 0) return false;
     if (index <= std::size(presets)) {
-        return search.empty() || contains(presets[index - 1].display_name, search) ||
-            contains(presets[index - 1].internal_name, search);
+        const auto& preset = presets[index - 1];
+        const auto* translated = localized_name(preset.internal_name, i18n::Language::SimplifiedChinese);
+        return search.empty() || contains(preset.display_name, search) ||
+            contains(preset.internal_name, search) || (translated && contains(translated, search));
     }
     std::lock_guard lock(runtime_presets_mutex);
     const auto dynamic_index = index - std::size(presets) - 1;
     if (dynamic_index >= runtime_presets.size()) return false;
     const auto& preset = runtime_presets[dynamic_index];
-    return search.empty() || contains(preset.display_name, search) || contains(preset.internal_name, search);
+    const auto* translated = localized_name(preset.internal_name, i18n::Language::SimplifiedChinese);
+    return search.empty() || contains(preset.display_name, search) ||
+        contains(preset.internal_name, search) || (translated && contains(translated, search));
 }
 std::size_t category_count() noexcept { return std::size(categories); }
 Text category_name(std::size_t category) noexcept {

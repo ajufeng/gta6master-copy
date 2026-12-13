@@ -107,6 +107,7 @@ install(FILES analysis/pc-modifier-review.md analysis/pc-config-xrefs.tsv
     analysis/vehicle-spawn-scarlett.md analysis/weapon-acquisition-scarlett.md
     analysis/ps5-weapon-catalog.csv
     DESTINATION analysis)
+install(FILES data/vehicle_names.zh-Hans.tsv DESTINATION data)
 install(FILES examples/quick_actions.lua DESTINATION examples)
 install(FILES examples/native_invoke.lua DESTINATION examples)
 install(FILES examples/position_probe.lua DESTINATION examples)
