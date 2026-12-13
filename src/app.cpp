@@ -16,6 +16,8 @@
 #include <cstdio>
 #include <iterator>
 #include <string>
+#include <string_view>
+#include <unordered_set>
 #include <vector>
 #include <thread>
 #if defined(GTA6MASTER_TESTING)
@@ -53,6 +55,25 @@ constexpr const char* weapon_categories[][2]{
 constexpr int weapon_explosive_category = 9;
 constexpr UINT menu_hotkey_options[]{VK_INSERT, VK_F5, VK_HOME, VK_F6, VK_F7, VK_F8, VK_F9, VK_F10, VK_END, VK_DELETE};
 constexpr const char* menu_hotkey_names[]{"Insert", "F5", "Home", "F6", "F7", "F8", "F9", "F10", "End", "Delete"};
+
+struct FavoriteKey {
+    const char* id;
+    const wchar_t* registry_name;
+};
+
+constexpr FavoriteKey favorite_keys[]{
+    {"player.restore_health", L"Favorite.player.restore_health"},
+    {"player.restore_vitals", L"Favorite.player.restore_vitals"},
+    {"player.clear_wanted", L"Favorite.player.clear_wanted"},
+    {"player.invincibility", L"Favorite.player.invincibility"},
+    {"player.infinite_stamina", L"Favorite.player.infinite_stamina"},
+    {"player.never_wanted", L"Favorite.player.never_wanted"},
+    {"vehicle.repair", L"Favorite.vehicle.repair"},
+    {"vehicle.auto_repair", L"Favorite.vehicle.auto_repair"},
+    {"vehicle.infinite_fuel", L"Favorite.vehicle.infinite_fuel"},
+    {"vehicle.auto_upright", L"Favorite.vehicle.auto_upright"},
+    {"weapon.infinite_ammo", L"Favorite.weapon.infinite_ammo"},
+};
 
 std::string utf8(const std::wstring& text) {
     if (text.empty()) return {};
@@ -348,6 +369,13 @@ private:
                 [this](UINT key) { return key != menu_hotkey_primary_ && key != menu_hotkey_secondary_; });
             if (replacement != std::end(menu_hotkey_options)) waypoint_hotkey_ = *replacement;
         }
+        for (const auto& favorite : favorite_keys) {
+            DWORD enabled{};
+            DWORD enabled_size = sizeof(enabled);
+            if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\gta6master", favorite.registry_name,
+                    RRF_RT_REG_DWORD, nullptr, &enabled, &enabled_size) == ERROR_SUCCESS && enabled != 0)
+                favorites_.emplace(favorite.id);
+        }
     }
 
     void save_preference(const wchar_t* name, DWORD value) {
@@ -362,6 +390,27 @@ private:
         RegCloseKey(key);
         if (result != ERROR_SUCCESS)
             gta6master_log::write("Could not save preference " + utf8(name) + ".");
+    }
+
+    bool is_favorite(std::string_view id) const noexcept {
+        return favorites_.find(std::string(id)) != favorites_.end();
+    }
+
+    void set_favorite(std::string_view id, bool enabled) {
+        const auto found = std::find_if(std::begin(favorite_keys), std::end(favorite_keys),
+            [id](const FavoriteKey& favorite) { return id == favorite.id; });
+        if (found == std::end(favorite_keys)) return;
+        if (enabled) favorites_.emplace(found->id);
+        else favorites_.erase(found->id);
+        save_preference(found->registry_name, enabled ? 1u : 0u);
+    }
+
+    void draw_favorite_button(const char* id) {
+        ImGui::SameLine();
+        ImGui::PushID(id);
+        if (ImGui::SmallButton(is_favorite(id) ? "★" : "☆"))
+            set_favorite(id, !is_favorite(id));
+        ImGui::PopID();
     }
 
     HRESULT create_device(D3D_DRIVER_TYPE driver, const DXGI_SWAP_CHAIN_DESC& desc) {
@@ -819,9 +868,11 @@ private:
         ImGui::BeginDisabled(!game_features::health_available());
         if (ImGui::Button(text(Text::RestoreHealth))) game_features::restore_health();
         ImGui::EndDisabled();
+        draw_favorite_button("player.restore_health");
         ImGui::BeginDisabled(!game_features::vitals_available());
         if (ImGui::Button(text(Text::RestoreAllVitals))) game_features::restore_vitals();
         ImGui::EndDisabled();
+        draw_favorite_button("player.restore_vitals");
         bool keep_vitals = game_features::keep_vitals_enabled();
         ImGui::BeginDisabled(!game_features::keep_vitals_available());
         if (ImGui::Checkbox(text(Text::KeepVitalsFull), &keep_vitals))
@@ -981,6 +1032,7 @@ private:
         }
         ImGui::EndDisabled();
         ImGui::TextWrapped("%s", text(Text::InvincibilityHelp));
+        draw_favorite_button("player.invincibility");
         ImGui::SeparatorText(text(Text::PlayerActionsSection));
         ImGui::SeparatorText(text(Text::PedSpawnSection));
         ImGui::BeginDisabled(!trainer_features::spawn_player_clone_available() ||
@@ -1010,6 +1062,7 @@ private:
         if (ImGui::Checkbox(text(Text::InfiniteStamina), &infinite_stamina))
             game_features::set_infinite_stamina(infinite_stamina);
         ImGui::EndDisabled();
+        draw_favorite_button("player.infinite_stamina");
         ImGui::TextWrapped("%s", text(Text::InfiniteStaminaHelp));
         ImGui::BeginDisabled(!game_features::get_unstuck_available());
         if (ImGui::Button(text(Text::GetUnstuck))) game_features::get_unstuck();
@@ -1035,6 +1088,7 @@ private:
         ImGui::BeginDisabled(!game_features::wanted_level_available());
         if (ImGui::Button(text(Text::ClearWantedLevel))) game_features::clear_wanted_level();
         ImGui::EndDisabled();
+        draw_favorite_button("player.clear_wanted");
         if (const auto wanted_level = game_features::player_wanted_level())
             ImGui::Text(text(Text::CurrentWantedLevel), *wanted_level);
         ImGui::BeginDisabled(!game_features::never_wanted_available() || game_features::never_wanted_pending());
@@ -1042,6 +1096,7 @@ private:
                 Text::DisableNeverWanted : Text::EnableNeverWanted)))
             game_features::toggle_never_wanted();
         ImGui::EndDisabled();
+        draw_favorite_button("player.never_wanted");
         for (std::size_t index = 0; index < std::size(player_policy_keys_); ++index) {
             const auto policy = static_cast<game_features::PlayerPolicy>(index);
             bool enabled = game_features::player_policy_enabled(policy);
@@ -1192,6 +1247,7 @@ private:
         ImGui::BeginDisabled(!game_features::vehicle_repair_available());
         if (ImGui::Button(text(Text::RepairVehicle))) game_features::repair_current_vehicle();
         ImGui::EndDisabled();
+        draw_favorite_button("vehicle.repair");
         ImGui::BeginDisabled(!game_features::burst_vehicle_tyres_available());
         if (ImGui::Button(text(Text::BurstVehicleTyres))) game_features::burst_current_vehicle_tyres();
         ImGui::EndDisabled();
@@ -1203,6 +1259,7 @@ private:
         if (ImGui::Checkbox(text(Text::AutoRepair), &auto_repair))
             trainer_features::set_enabled(trainer_features::Toggle::AutoRepair, auto_repair);
         ImGui::EndDisabled();
+        draw_favorite_button("vehicle.auto_repair");
         ImGui::BeginDisabled(!trainer_features::tracker_available() || trainer_features::tracker_pending());
         if (ImGui::Button(text(Text::RemoveTracker))) trainer_features::remove_vehicle_tracker();
         ImGui::EndDisabled();
@@ -1257,6 +1314,7 @@ private:
         if (ImGui::Checkbox(text(Text::InfiniteFuel), &infinite_fuel))
             game_features::set_infinite_fuel_enabled(infinite_fuel);
         ImGui::EndDisabled();
+        draw_favorite_button("vehicle.infinite_fuel");
         if (ImGui::Button(text(Text::CleanVehicle))) game_features::clean_current_vehicle();
         if (ImGui::Button(text(Text::DirtyVehicle))) game_features::dirty_current_vehicle();
         if (ImGui::Button(text(Text::UprightVehicle))) game_features::upright_current_vehicle();
@@ -1265,6 +1323,7 @@ private:
         if (ImGui::Checkbox(text(Text::AutoUprightVehicle), &auto_upright))
             game_features::set_auto_upright_enabled(auto_upright);
         ImGui::EndDisabled();
+        draw_favorite_button("vehicle.auto_upright");
         ImGui::EndDisabled();
         ImGui::BeginDisabled(!game_features::launch_vehicle_available());
         if (ImGui::Button(text(Text::LaunchVehicle))) game_features::launch_current_vehicle();
@@ -1446,6 +1505,7 @@ private:
         ImGui::BeginDisabled(!game_features::infinite_ammo_available());
         if (ImGui::Checkbox(text(Text::InfiniteAmmoClip), &infinite_ammo)) game_features::set_infinite_ammo(infinite_ammo);
         ImGui::EndDisabled();
+        draw_favorite_button("weapon.infinite_ammo");
         bool infinite_ammo_stock = game_features::reference_infinite_ammo_enabled();
         ImGui::BeginDisabled(!game_features::reference_infinite_ammo_available());
         if (ImGui::Checkbox(text(Text::InfiniteAmmo), &infinite_ammo_stock))
@@ -1483,6 +1543,74 @@ private:
     void draw_scripts_tab() {
         const auto text = [this](Text key) { return i18n::utf8(language_, key); };
         lua_scripts::draw_manager_tab(language_);
+    }
+
+    void draw_favorites_tab() {
+        const auto text = [this](Text key) { return i18n::utf8(language_, key); };
+        bool shown = false;
+        const auto action = [&](const char* id, Text label, bool available, auto&& callback) {
+            if (!is_favorite(id)) return;
+            shown = true;
+            ImGui::PushID(id);
+            ImGui::BeginDisabled(!available);
+            if (ImGui::Button(text(label))) callback();
+            ImGui::SameLine();
+            if (ImGui::SmallButton("★")) set_favorite(id, false);
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        };
+        const auto toggle = [&](const char* id, Text label, bool available, bool current, auto&& callback) {
+            if (!is_favorite(id)) return;
+            shown = true;
+            ImGui::PushID(id);
+            ImGui::BeginDisabled(!available);
+            bool enabled = current;
+            if (ImGui::Checkbox(text(label), &enabled) && enabled != current) callback(enabled);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("★")) set_favorite(id, false);
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        };
+
+        ImGui::SeparatorText(text(Text::FavoritesTab));
+        action("player.restore_health", Text::RestoreHealth, game_features::health_available(),
+            [] { game_features::restore_health(); });
+        action("player.restore_vitals", Text::RestoreAllVitals, game_features::vitals_available(),
+            [] { game_features::restore_vitals(); });
+        action("player.clear_wanted", Text::ClearWantedLevel, game_features::wanted_level_available(),
+            [] { game_features::clear_wanted_level(); });
+        toggle("player.invincibility", Text::Invincibility, game_features::invincibility_available(),
+            game_features::invincibility_enabled(), [](bool enabled) {
+                if (enabled != game_features::invincibility_enabled()) game_features::toggle_invincibility();
+            });
+        toggle("player.infinite_stamina", Text::InfiniteStamina, game_features::stamina_available(),
+            game_features::infinite_stamina_enabled(), [](bool enabled) {
+                game_features::set_infinite_stamina(enabled);
+            });
+        toggle("player.never_wanted", Text::EnableNeverWanted, game_features::never_wanted_available(),
+            game_features::never_wanted_enabled(), [](bool enabled) {
+                if (enabled != game_features::never_wanted_enabled()) game_features::toggle_never_wanted();
+            });
+        action("vehicle.repair", Text::RepairVehicle, game_features::vehicle_repair_available(),
+            [] { game_features::repair_current_vehicle(); });
+        toggle("vehicle.auto_repair", Text::AutoRepair,
+            trainer_features::available(trainer_features::Toggle::AutoRepair),
+            trainer_features::enabled(trainer_features::Toggle::AutoRepair), [](bool enabled) {
+                trainer_features::set_enabled(trainer_features::Toggle::AutoRepair, enabled);
+            });
+        toggle("vehicle.infinite_fuel", Text::InfiniteFuel, game_features::infinite_fuel_available(),
+            game_features::infinite_fuel_enabled(), [](bool enabled) {
+                game_features::set_infinite_fuel_enabled(enabled);
+            });
+        toggle("vehicle.auto_upright", Text::AutoUprightVehicle, game_features::auto_upright_available(),
+            game_features::auto_upright_enabled(), [](bool enabled) {
+                game_features::set_auto_upright_enabled(enabled);
+            });
+        toggle("weapon.infinite_ammo", Text::InfiniteAmmoClip, game_features::infinite_ammo_available(),
+            game_features::infinite_ammo_enabled(), [](bool enabled) {
+                game_features::set_infinite_ammo(enabled);
+            });
+        if (!shown) ImGui::TextDisabled("%s", text(Text::FavoritesEmpty));
     }
 
     void draw_settings_tab() {
@@ -1573,6 +1701,10 @@ private:
             ImGui::GetContentRegionAvail().y - footer_height - ImGui::GetStyle().ItemSpacing.y);
         ImGui::BeginChild("MenuPages", ImVec2(0.0f, page_height), ImGuiChildFlags_Borders);
         if (ImGui::BeginTabBar("Sections", ImGuiTabBarFlags_FittingPolicyScroll)) {
+            if (ImGui::BeginTabItem(text(Text::FavoritesTab))) {
+                draw_favorites_tab();
+                ImGui::EndTabItem();
+            }
             if (ImGui::BeginTabItem(text(Text::PlayerTab))) {
                 draw_player_tab();
                 ImGui::EndTabItem();
@@ -1694,6 +1826,7 @@ private:
     UINT menu_hotkey_primary_{VK_INSERT};
     UINT menu_hotkey_secondary_{VK_F5};
     UINT waypoint_hotkey_{VK_F6};
+    std::unordered_set<std::string> favorites_;
     const WeaponPreset* selected_weapon_{};
     int weapon_category_{-1};
     int weapon_ammo_amount_{30};
