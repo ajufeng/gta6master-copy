@@ -100,6 +100,8 @@ install(TARGETS gta6master_app gta6master_cli gta6master_module RUNTIME DESTINAT
 install(FILES README.md README.zh-CN.md 使用说明.txt LICENSE DESTINATION .)
 install(FILES analysis/pc-modifier-review.md analysis/pc-config-xrefs.tsv
     analysis/native-analysis-scarlett-1.0.2.1.md
+    analysis/native-audit-scarlett-1.0.2.1.md
+    analysis/native-audit-scarlett-1.0.2.1.tsv
     analysis/menu-feature-comparison.md
     analysis/ps5-feature-port.md analysis/native-handlers-scarlett-1.0.2.1.tsv
     analysis/vehicle-spawn-scarlett.md analysis/weapon-acquisition-scarlett.md
